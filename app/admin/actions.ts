@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createPost, deletePost, getPostById, updatePost } from "@/lib/posts";
 import { cleanHtml } from "@/lib/html";
 import { pingIndexNow } from "@/lib/indexnow";
 import { absolute } from "@/lib/seo";
+import { clearLoginFailures, loginLockedMinutes, recordLoginFailure, visitorIp } from "@/lib/login-limit";
 import { checkPassword, endSession, requireSession, startSession } from "@/lib/session";
 import {
   deleteBoard as removeBoardRow,
@@ -31,8 +33,15 @@ function refreshAll() {
 }
 
 export async function signIn(_state: FormState, formData: FormData): Promise<FormState> {
+  const ip = visitorIp(await headers());
+  const lockedMinutes = loginLockedMinutes(ip);
+  if (lockedMinutes > 0) return { error: `비밀번호를 여러 번 틀렸습니다. ${lockedMinutes}분 뒤에 다시 시도해 주세요.` };
   const password = String(formData.get("password") ?? "");
-  if (!checkPassword(password)) return { error: "비밀번호가 맞지 않습니다." };
+  if (!checkPassword(password)) {
+    recordLoginFailure(ip);
+    return { error: "비밀번호가 맞지 않습니다." };
+  }
+  clearLoginFailures(ip);
   await startSession();
   redirect("/admin");
 }
